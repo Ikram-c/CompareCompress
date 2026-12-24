@@ -60,12 +60,6 @@ limits:                       # everything that bounds memory, time and loops
   max_image_bytes: 209715200          # 200 MiB: still images larger than this are refused
   max_download_bytes: 104857600       # 100 MiB: URL downloads (videos use the video cap)
   max_image_edge_px: 16384            # decoded stills with a longer edge are refused
-  max_image_pixels: 100000000         # 100 MP: total decoded area, checked alongside the edge cap.
-                                      # The edge cap alone does not bound memory - a 16384x16384
-                                      # flat-colour PNG compresses to a few hundred KB but decodes
-                                      # to ~1 GB as 8UC4, and a comparison holds the original, the
-                                      # site copy and the difference map at once (more again when
-                                      # dE2000 works in Lab float).  Budget ~4-6 full-size buffers.
   max_temp_files: 256                 # temporary files a session may create
   video:                      # caps applied before and after ffprobe runs
     max_bytes: 262144000              # 250 MiB: refused before ffprobe runs
