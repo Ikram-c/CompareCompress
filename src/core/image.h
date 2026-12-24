@@ -9,7 +9,8 @@
  *  - Decoding goes through OpenCV's imgcodecs (bundled libjpeg-turbo,
  *    libpng, libwebp, libtiff, GIF and BMP readers); on macOS, ImageIO
  *    handles what OpenCV cannot (HEIC/HEIF from iPhones, AVIF on 13+).
- *    Header sizes are checked before decoding where they are cheap to read.
+ *    Header sizes are checked before decoding, so that a small file that
+ *    unpacks into a huge image is refused before its pixels are allocated.
  *  - JPEGs are decoded with their EXIF orientation applied, which is what
  *    sites do before re-encoding.
  *  - Resampling converts to linear light with premultiplied alpha, uses
@@ -133,21 +134,37 @@ struct LoadResult
   std::string decoder; /**< "OpenCV imgcodecs" or "macOS ImageIO" */
 };
 
+/** @brief How large a decoded still may be. */
+struct StillLimits
+{
+  int max_edge_px = 0;     /**< longer edge (`limits.max_image_edge_px`) */
+  uint64_t max_pixels = 0; /**< width x height (`limits.max_image_pixels`) */
+};
+
+/**
+ * @brief Refuses an image with more than `max_pixels` pixels.
+ * @param w Width, > 0.
+ * @param h Height, > 0.
+ * @param max_pixels `limits.max_image_pixels`.
+ * @param err Receives a message naming the limit when the image is refused.
+ */
+[[nodiscard]] bool check_pixel_count(int w, int h, uint64_t max_pixels, std::string& err);
+
 /**
  * @brief Decodes an image held in memory.
  * @param data Encoded bytes.
  * @param n Number of bytes.
- * @param max_edge_px Refuse images whose width or height exceeds this (`limits.max_image_edge_px`).
+ * @param limits Refuse images larger than this.
  * @param out Receives the pixels on success.
  * @param hint_ext Lower-case extension for the sniffer.
  */
-[[nodiscard]] LoadResult decode_image(const uint8_t* data, std::size_t n, int max_edge_px, Image& out,
+[[nodiscard]] LoadResult decode_image(const uint8_t* data, std::size_t n, const StillLimits& limits, Image& out,
                                       const std::string& hint_ext = "");
 
 /**
  * @brief Reads and decodes an image file within the configured limits.
  * @param path UTF-8 path.
- * @param limits `limits` section (max_image_bytes, max_image_edge_px).
+ * @param limits `limits` section (max_image_bytes, max_image_edge_px, max_image_pixels).
  * @param out Receives the pixels on success.
  */
 [[nodiscard]] LoadResult load_image_file(const std::string& path, const LimitsConfig& limits, Image& out);

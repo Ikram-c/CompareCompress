@@ -396,7 +396,7 @@ bool extract_frame(const FfmpegTools& tools, const VideoInfo& info, double t_sec
   return true;
 }
 
-bool decode_still_with_ffmpeg(const FfmpegTools& tools, const std::string& path, Image& out, std::string& err)
+bool decode_still_with_ffmpeg(const FfmpegTools& tools, const std::string& path, uint64_t max_pixels, Image& out, std::string& err)
 {
   if(!tools.available())
   {
@@ -416,6 +416,10 @@ bool decode_still_with_ffmpeg(const FfmpegTools& tools, const std::string& path,
   if(!vi.ok || vi.width > tools.config.max_still_edge_px || vi.height > tools.config.max_still_edge_px)
   {
     err = "unsupported image size (ffmpeg.max_still_edge_px)";
+    return false;
+  }
+  if(!check_pixel_count(vi.width, vi.height, max_pixels, err))
+  {
     return false;
   }
   const ProcessResult r = run_process({tools.ffmpeg, "-v", "error", "-nostdin", "-i", path, "-map", "0:v:0", "-frames:v", "1", "-f",

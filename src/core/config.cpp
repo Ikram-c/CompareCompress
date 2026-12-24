@@ -57,6 +57,7 @@ constexpr int kMaxMilliseconds = 3600000;
 constexpr float kMaxPixels = 65536.0f;
 constexpr int kMaxEdgePx = 65536;
 constexpr uint64_t kMaxBytes = static_cast<uint64_t>(16) << 30; /**< 16 GiB */
+constexpr uint64_t kMaxImagePixels = static_cast<uint64_t>(1) << 30; /**< OpenCV's own default ceiling for a decoded image */
 constexpr int kMaxCount = 16777216;
 constexpr int kMaxScore = 10000;
 constexpr int kMaxWorkers = 1024;
@@ -467,6 +468,7 @@ bool read_limits(Reader& r, LimitsConfig& c)
   return r.get_u64("limits.max_image_bytes", c.max_image_bytes, 1, kMaxBytes)
       && r.get_u64("limits.max_download_bytes", c.max_download_bytes, 1, kMaxBytes)
       && r.get_int("limits.max_image_edge_px", c.max_image_edge_px, 1, kMaxEdgePx)
+      && r.get_u64("limits.max_image_pixels", c.max_image_pixels, 1, kMaxImagePixels)
       && r.get_int("limits.max_temp_files", c.max_temp_files, 1, kMaxCount)
       && r.get_u64("limits.video.max_bytes", c.video.max_bytes, 1, kMaxBytes)
       && r.get_double("limits.video.max_duration_s", c.video.max_duration_s, 0.0, kMaxSeconds * kHoursPerDay)

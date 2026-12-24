@@ -56,6 +56,7 @@ See [how-to: change the configuration](../how-to/change-config.md) for the workf
 | `limits.max_image_bytes` | integer (bytes) | `209715200` | 1 .. 17179869184 | 200 MiB: still images larger than this are refused |
 | `limits.max_download_bytes` | integer (bytes) | `104857600` | 1 .. 17179869184 | 100 MiB: URL downloads (videos use the video cap) |
 | `limits.max_image_edge_px` | integer | `16384` | 1 .. 65536 | decoded stills with a longer edge are refused |
+| `limits.max_image_pixels` | integer | `100000000` | 1 .. 1073741824 | 100 MP: total decoded area, checked alongside the edge cap. The edge cap alone does not bound memory - a 16384x16384 flat-colour PNG compresses to a few hundred KB but decodes to ~1 GB as 8UC4, and a comparison holds the original, the site copy and the difference map at once (more again when dE2000 works in Lab float).  Budget ~4-6 full-size buffers. |
 | `limits.max_temp_files` | integer | `256` | 1 .. 16777216 | temporary files a session may create |
 | **`limits.video`** (section) | map | | | caps applied before and after ffprobe runs |
 | `limits.video.max_bytes` | integer (bytes) | `262144000` | 1 .. 17179869184 | 250 MiB: refused before ffprobe runs |
@@ -151,7 +152,7 @@ See [how-to: change the configuration](../how-to/change-config.md) for the workf
 | `fuzzy.dropdown_rows` | integer | `8` | 1 .. 1000 | rows visible in the site dropdown |
 | `fuzzy.dropdown_min_width_px` | number | `260` | 1 .. 65536 | the site dropdown is at least this wide |
 | **`network`** (section) | map | | | URL downloads |
-| `network.user_agent` | text | `"Mozilla/5.0 (compatible; CompressCompare/0.2; +https://github.com/)"` | must not be empty | User-Agent header sent with every request |
+| `network.user_agent` | text | `"Mozilla/5.0 (compatible; CompressCompare/0.2; +https://github.com/Ikram-c/compresscompare)"` | must not be empty | User-Agent header sent with every request |
 | `network.accept` | text | `"image/avif,image/webp,image/apng,image/*,video/*,*/*;q=0.8"` | must not be empty | Accept header sent with every request |
 | `network.connect_timeout_s` | integer | `15` | 1 .. 3600 | give up connecting after this long |
 | `network.low_speed_limit_bytes_per_s` | integer | `1024` | 0 .. 16777216 | abort when slower than this ... |
@@ -176,7 +177,7 @@ See [how-to: change the configuration](../how-to/change-config.md) for the workf
 | `process.frame_cap_slack_bytes` | integer (bytes) | `1024` | 0 .. 17179869184 | allowed bytes beyond w*h*3 when reading a raw frame |
 | `process.max_read_iterations` | integer | `1048576` | 1 .. 16777216 | formal upper bound on pipe reads per process |
 | **`ffmpeg`** (section) | map | | | locating and driving ffmpeg / ffprobe |
-| `ffmpeg.search_subdirs` | list of text | `[ffmpeg, ffmpeg/bin, bin, tools, ../ffmpeg/bin]` | at most 32 entries | relative to the executable |
+| `ffmpeg.search_subdirs` | list of text | `[ffmpeg, ffmpeg/bin, bin, tools]` | at most 32 entries | relative to the executable |
 | `ffmpeg.extra_search_dirs` | list of text | `[/usr/local/bin, /opt/local/bin, /opt/homebrew/bin]` | at most 32 entries | POSIX only (/opt/local = MacPorts) |
 | `ffmpeg.scale_filter` | text | `lanczos` | must not be empty | ffmpeg scaler used when a frame is resized on the way out |
 | `ffmpeg.seek_end_margin_s` | number | `0.05` | 0 .. 3600 | never seek closer than this to the end of a clip |

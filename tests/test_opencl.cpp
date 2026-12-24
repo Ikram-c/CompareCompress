@@ -58,7 +58,7 @@ Image jpeg_roundtrip(const Image& src)
   std::vector<uint8_t> jpg;
   cv::imencode(".jpg", bgr, jpg, {cv::IMWRITE_JPEG_QUALITY, 55});
   Image out;
-  const LoadResult r = decode_image(jpg.data(), jpg.size(), 65536, out);
+  const LoadResult r = decode_image(jpg.data(), jpg.size(), {65536, 1U << 30}, out);
   CHECK(r.ok);
   return out;
 }

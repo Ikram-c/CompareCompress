@@ -126,7 +126,7 @@ FileKind sniff_signature(const uint8_t* d, std::size_t n)
   {
     return FileKind::BMP;
   }
-  if(has_prefix(d, n, "II*\0", 4) || has_prefix(d, n, "MM\0*", 4))
+  if(has_prefix(d, n, "II*\0", 4) || has_prefix(d, n, "MM\0*", 4) || has_prefix(d, n, "II+\0", 4) || has_prefix(d, n, "MM\0+", 4))
   {
     return FileKind::TIFF;
   }
@@ -381,6 +381,23 @@ constexpr std::size_t kWebpHeaderBytes = 30;
 constexpr unsigned kWebpVp8DimMask = 0x3FFF;
 constexpr unsigned kWebpVp8lDimBits = 14;
 constexpr unsigned kWebpVp8lDimMask = (1U << kWebpVp8lDimBits) - 1U;
+/** @brief Where the first directory of a TIFF is and how its entries are laid out. */
+struct TiffLayout
+{
+  std::size_t offset_at;    /**< position of the directory offset in the file */
+  std::size_t offset_bytes; /**< size of that offset */
+  std::size_t count_bytes;  /**< size of the entry count that starts a directory */
+  std::size_t entry_bytes;  /**< size of one entry */
+  std::size_t value_at;     /**< position of the value inside an entry */
+};
+constexpr TiffLayout kClassicTiff = {4, 4, 2, 12, 8};
+constexpr TiffLayout kBigTiff = {8, 8, 8, 20, 12};
+constexpr std::size_t kTiffMinBytes = 16;
+constexpr uint64_t kBigTiffVersion = 43;
+constexpr uint64_t kTiffWidthTag = 256;
+constexpr uint64_t kTiffHeightTag = 257;
+constexpr uint64_t kMaxTiffEntries = 65535;
+constexpr unsigned kByteBits = 8;
 /** @brief 16-bit to 8-bit sample scale (65535 / 255). */
 constexpr double kSixteenToEight = 1.0 / 257.0;
 constexpr double kFloatToEight = 255.0;
@@ -430,6 +447,62 @@ bool webp_size(const uint8_t* d, std::size_t n, int& w, int& h)
     return true;
   }
   return false;
+}
+
+/** @brief Unsigned integer of `len` (at most 8) bytes in the given byte order. */
+uint64_t read_uint(const uint8_t* p, std::size_t len, bool little_endian)
+{
+  uint64_t v = 0;
+  for(std::size_t i = 0; i < len; ++i)
+  {
+    v = (v << kByteBits) | p[little_endian ? len - 1 - i : i];
+  }
+  return v;
+}
+
+/** @brief Bytes of a TIFF field type that can hold an image size (SHORT, LONG, LONG8); 0 for the others. */
+std::size_t tiff_type_bytes(uint64_t type)
+{
+  switch(type)
+  {
+    case 3: return 2;
+    case 4: return 4;
+    case 16: return 8;
+    default: return 0;
+  }
+}
+
+/** @brief Width and height of a TIFF or BigTIFF from its first directory. */
+bool tiff_size(const uint8_t* d, std::size_t n, int& w, int& h)
+{
+  if(n < kTiffMinBytes)
+  {
+    return false;
+  }
+  const bool le = d[0] == 'I';
+  const TiffLayout t = read_uint(d + 2, 2, le) == kBigTiffVersion ? kBigTiff : kClassicTiff;
+  const uint64_t dir = read_uint(d + t.offset_at, t.offset_bytes, le);
+  if(dir > n - t.count_bytes)
+  {
+    return false;
+  }
+  const std::size_t first = static_cast<std::size_t>(dir) + t.count_bytes;
+  const uint64_t present = (n - first) / t.entry_bytes;
+  const uint64_t count = std::min({read_uint(d + dir, t.count_bytes, le), present, kMaxTiffEntries});
+  w = 0;
+  h = 0;
+  for(std::size_t i = 0; i < count; ++i)
+  {
+    const uint8_t* entry = d + first + i * t.entry_bytes;
+    const uint64_t tag = read_uint(entry, 2, le);
+    const std::size_t bytes = tiff_type_bytes(read_uint(entry + 2, 2, le));
+    if((tag == kTiffWidthTag || tag == kTiffHeightTag) && t.value_at + bytes <= t.entry_bytes)
+    {
+      const uint64_t v = std::min<uint64_t>(read_uint(entry + t.value_at, bytes, le), INT_MAX);
+      (tag == kTiffWidthTag ? w : h) = static_cast<int>(v);
+    }
+  }
+  return w > 0 && h > 0;
 }
 
 /**
@@ -482,6 +555,7 @@ bool header_size(FileKind kind, const uint8_t* d, std::size_t n, int& w, int& h)
       return true;
     }
     case FileKind::WebP: return webp_size(d, n, w, h);
+    case FileKind::TIFF: return tiff_size(d, n, w, h);
     default: return false;
   }
 }
@@ -501,6 +575,12 @@ bool check_edge(int w, int h, int max_edge_px, std::string& err)
     return false;
   }
   return true;
+}
+
+/** @brief Applies both size limits. */
+bool check_size(int w, int h, const StillLimits& limits, std::string& err)
+{
+  return check_edge(w, h, limits.max_edge_px, err) && check_pixel_count(w, h, limits.max_pixels, err);
 }
 
 /** @brief Converts whatever imdecode returned (1/3/4 channels, 8/16-bit or float, BGR order) to 8-bit RGBA. */
@@ -532,7 +612,7 @@ bool mat_to_rgba(const cv::Mat& m, Image& out, std::string& err)
  * @brief Decodes with OpenCV's imgcodecs (libjpeg-turbo, libpng, libwebp, libtiff, GIF, BMP).
  * JPEGs are decoded with IMREAD_COLOR so that the EXIF orientation is applied, as a site does.
  */
-bool decode_opencv(const uint8_t* data, std::size_t n, FileKind kind, int max_edge_px, Image& out, std::string& err)
+bool decode_opencv(const uint8_t* data, std::size_t n, FileKind kind, const StillLimits& limits, Image& out, std::string& err)
 {
   if(n > static_cast<std::size_t>(INT_MAX))
   {
@@ -556,7 +636,7 @@ bool decode_opencv(const uint8_t* data, std::size_t n, FileKind kind, int max_ed
     err = std::string("OpenCV could not decode this ") + file_kind_name(kind) + " file";
     return false;
   }
-  if(!check_edge(m.cols, m.rows, max_edge_px, err))
+  if(!check_size(m.cols, m.rows, limits, err))
   {
     return false;
   }
@@ -584,11 +664,24 @@ bool opencv_lacks(FileKind kind) { return kind == FileKind::AVIF || kind == File
 
 } // namespace
 
-LoadResult decode_image(const uint8_t* data, std::size_t n, int max_edge_px, Image& out, const std::string& hint_ext)
+bool check_pixel_count(int w, int h, uint64_t max_pixels, std::string& err)
+{
+  CC_REQUIRE(w > 0 && h > 0, err = "empty image"; return false);
+  const uint64_t pixels = static_cast<uint64_t>(w) * static_cast<uint64_t>(h);
+  if(pixels > max_pixels)
+  {
+    err = "image is " + std::to_string(w) + "x" + std::to_string(h) + " = " + std::to_string(pixels) + " pixels, above the limit of "
+          + std::to_string(max_pixels) + " (limits.max_image_pixels)";
+    return false;
+  }
+  return true;
+}
+
+LoadResult decode_image(const uint8_t* data, std::size_t n, const StillLimits& limits, Image& out, const std::string& hint_ext)
 {
   LoadResult r;
   CC_REQUIRE(data != nullptr && n > 0, r.error = "empty data"; return r);
-  CC_REQUIRE(max_edge_px > 0, r.error = "internal: bad edge limit"; return r);
+  CC_REQUIRE(limits.max_edge_px > 0 && limits.max_pixels > 0, r.error = "internal: bad size limit"; return r);
   r.kind = sniff_bytes(data, n, hint_ext);
   if(explain_not_an_image(r.kind, r))
   {
@@ -596,20 +689,20 @@ LoadResult decode_image(const uint8_t* data, std::size_t n, int max_edge_px, Ima
   }
   int hw = 0;
   int hh = 0;
-  if(header_size(r.kind, data, n, hw, hh) && !check_edge(hw, hh, max_edge_px, r.error))
+  if(header_size(r.kind, data, n, hw, hh) && !check_size(hw, hh, limits, r.error))
   {
     return r;
   }
   if(!opencv_lacks(r.kind))
   {
-    r.ok = decode_opencv(data, n, r.kind, max_edge_px, out, r.error);
+    r.ok = decode_opencv(data, n, r.kind, limits, out, r.error);
     r.decoder = "OpenCV imgcodecs";
   }
 #ifdef __APPLE__
   if(!r.ok)
   {
     std::string err;
-    if(decode_with_imageio(data, n, max_edge_px, out, err))
+    if(decode_with_imageio(data, n, limits, out, err))
     {
       r.ok = true;
       r.error.clear();
@@ -648,7 +741,7 @@ LoadResult load_image_file(const std::string& path, const LimitsConfig& limits, 
     r.error = "file is empty";
     return r;
   }
-  return decode_image(bytes.data(), bytes.size(), limits.max_image_edge_px, out, file_extension(path));
+  return decode_image(bytes.data(), bytes.size(), {limits.max_image_edge_px, limits.max_image_pixels}, out, file_extension(path));
 }
 
 /* ---- geometry ---------------------------------------------------------- */

@@ -61,20 +61,21 @@ int dict_int(CFDictionaryRef dict, CFStringRef key)
   return out;
 }
 
-bool edge_ok(long w, long h, int max_edge_px, std::string& err)
+/** @brief Applies both size limits. */
+bool size_ok(int w, int h, const StillLimits& limits, std::string& err)
 {
   if(w <= 0 || h <= 0)
   {
     err = "ImageIO reported an empty image";
     return false;
   }
-  if(w > max_edge_px || h > max_edge_px)
+  if(w > limits.max_edge_px || h > limits.max_edge_px)
   {
-    err = "image is " + std::to_string(w) + "x" + std::to_string(h) + ", above the limit of " + std::to_string(max_edge_px)
+    err = "image is " + std::to_string(w) + "x" + std::to_string(h) + ", above the limit of " + std::to_string(limits.max_edge_px)
           + " px per edge (limits.max_image_edge_px)";
     return false;
   }
-  return true;
+  return check_pixel_count(w, h, limits.max_pixels, err);
 }
 
 /** @brief Converts premultiplied RGBA (what CoreGraphics draws) to straight alpha in place. */
@@ -126,7 +127,7 @@ CGImageRef create_oriented_image(CGImageSourceRef src, int max_px)
 }
 
 /** @brief Draws a CGImage into 8-bit sRGB RGBA (straight alpha). */
-bool draw_to_rgba(CGImageRef img, int max_edge_px, Image& out, std::string& err)
+bool draw_to_rgba(CGImageRef img, const StillLimits& limits, Image& out, std::string& err)
 {
   const std::size_t w = CGImageGetWidth(img);
   const std::size_t h = CGImageGetHeight(img);
@@ -135,7 +136,7 @@ bool draw_to_rgba(CGImageRef img, int max_edge_px, Image& out, std::string& err)
     err = "image is too large";
     return false;
   }
-  if(!edge_ok(static_cast<long>(w), static_cast<long>(h), max_edge_px, err))
+  if(!size_ok(static_cast<int>(w), static_cast<int>(h), limits, err))
   {
     return false;
   }
@@ -159,9 +160,9 @@ bool draw_to_rgba(CGImageRef img, int max_edge_px, Image& out, std::string& err)
 
 } // namespace
 
-bool decode_with_imageio(const uint8_t* data, std::size_t n, int max_edge_px, Image& out, std::string& err)
+bool decode_with_imageio(const uint8_t* data, std::size_t n, const StillLimits& limits, Image& out, std::string& err)
 {
-  CC_REQUIRE(data != nullptr && n > 0 && max_edge_px > 0, err = "internal: bad arguments"; return false);
+  CC_REQUIRE(data != nullptr && n > 0 && limits.max_edge_px > 0 && limits.max_pixels > 0, err = "internal: bad arguments"; return false);
   if(n > static_cast<std::size_t>(LONG_MAX))
   {
     err = "file is too large";
@@ -181,7 +182,7 @@ bool decode_with_imageio(const uint8_t* data, std::size_t n, int max_edge_px, Im
   }
   int pw = 0;
   int ph = 0;
-  if(!header_size(src.get(), pw, ph) || !edge_ok(pw, ph, max_edge_px, err))
+  if(!header_size(src.get(), pw, ph) || !size_ok(pw, ph, limits, err))
   {
     if(err.empty())
     {
@@ -195,7 +196,7 @@ bool decode_with_imageio(const uint8_t* data, std::size_t n, int max_edge_px, Im
     err = "ImageIO could not decode the image";
     return false;
   }
-  return draw_to_rgba(img.get(), max_edge_px, out, err);
+  return draw_to_rgba(img.get(), limits, out, err);
 }
 
 } // namespace cc
