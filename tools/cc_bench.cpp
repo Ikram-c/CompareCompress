@@ -38,7 +38,7 @@ Image jpeg_copy(const Image& src)
   std::vector<uint8_t> jpg;
   cv::imencode(".jpg", bgr, jpg, {cv::IMWRITE_JPEG_QUALITY, 70});
   Image out;
-  (void)decode_image(jpg.data(), jpg.size(), 65536, out);
+  (void)decode_image(jpg.data(), jpg.size(), {65536, 1U << 30}, out);
   return out;
 }
 

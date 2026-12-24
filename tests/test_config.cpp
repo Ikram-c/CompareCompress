@@ -43,6 +43,7 @@ void check_builtin()
   CHECK(cfg.schema_version == kConfigSchemaVersion);
   CHECK_EQ_STR(cfg.app.name, "CompressCompare");
   CHECK(cfg.app.window.width_px > 0 && cfg.app.window.height_px > 0);
+  CHECK(cfg.limits.max_image_pixels == 100000000);
   CHECK(cfg.metrics.ssim.window % 2 == 1);
   CHECK(cfg.heatmap.metric == Metric::DeltaE2000);
   CHECK(cfg.heatmap.colormap == ColorMap::Inferno);
@@ -81,6 +82,9 @@ void check_merge()
   CHECK(cfg.sites.back().aliases.empty());
   CHECK_EQ_STR(cfg.sites.back().notes, "");
 
+  CHECK(load_override("limits:\n  max_image_pixels: 200000000\n", cfg, err));
+  CHECK(cfg.limits.max_image_pixels == 200000000);
+
   /* an empty override changes nothing */
   CHECK(load_override("{}\n", cfg, err));
   CHECK(cfg.app.window.width_px == default_config().app.window.width_px);
@@ -104,6 +108,9 @@ void check_errors()
   CHECK(!load_override("app:\n  window:\n    widht_px: 100\n", cfg, err)); /* typo */
   CHECK(err.find("app.window.widht_px") != std::string::npos);
   CHECK(err.find("unknown key") != std::string::npos);
+
+  CHECK(!load_override("limits:\n  max_image_pixels: 0\n", cfg, err)); /* the cap cannot be switched off */
+  CHECK(err.find("limits.max_image_pixels") != std::string::npos);
 
   CHECK(!load_override("heatmap:\n  metric: nope\n", cfg, err));
   CHECK(err.find("heatmap.metric") != std::string::npos);

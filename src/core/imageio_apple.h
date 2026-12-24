@@ -22,10 +22,10 @@ namespace cc {
  * @brief Decodes an image held in memory with ImageIO.
  * @param data Encoded bytes.
  * @param n Number of bytes.
- * @param max_edge_px Refuse images whose width or height exceeds this.
+ * @param limits Refuse images larger than this (checked before decoding).
  * @param out Receives 8-bit sRGB RGBA (straight alpha) on success.
  * @param err Receives a message on failure.
  */
-[[nodiscard]] bool decode_with_imageio(const uint8_t* data, std::size_t n, int max_edge_px, Image& out, std::string& err);
+[[nodiscard]] bool decode_with_imageio(const uint8_t* data, std::size_t n, const StillLimits& limits, Image& out, std::string& err);
 
 } // namespace cc

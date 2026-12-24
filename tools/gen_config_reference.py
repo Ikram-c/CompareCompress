@@ -120,7 +120,8 @@ def parse_getters(cpp: str) -> dict:
             out[key] = (types[kind], "")
         else:
             lo, hi = value_of(args[-2]), value_of(args[-1])
-            out[key] = (types[kind], f"{fmt(lo)} .. {fmt(hi)}")
+            unit = "integer" if key.endswith("_pixels") else types[kind]  # a 64-bit count that is not bytes
+            out[key] = (unit, f"{fmt(lo)} .. {fmt(hi)}")
     # metrics.default_scale.* is read in a loop
     scale = re.search(r'metrics\.default_scale\."\) \+ metric_key\(.*?\n\s*ok = r\.get_float\(path, [^,]+, ([^,]+), ([^)]+)\)', cpp, re.S)
     if scale:

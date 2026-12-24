@@ -101,6 +101,7 @@ struct LimitsConfig
   uint64_t max_image_bytes = 0;
   uint64_t max_download_bytes = 0;
   int max_image_edge_px = 0;
+  uint64_t max_image_pixels = 0; /**< width x height of a decoded still */
   int max_temp_files = 0;
   VideoLimits video;
   std::size_t sniff_head_bytes = 0;

@@ -527,7 +527,8 @@ bool load_still(const LoadRequest& rq, const std::string& ext, const std::vector
   {
     m.jpeg = parse_jpeg_info(bytes.data(), bytes.size());
   }
-  LoadResult r = decode_image(bytes.data(), bytes.size(), rq.limits.max_image_edge_px, m.image, ext);
+  const StillLimits limits = {rq.limits.max_image_edge_px, rq.limits.max_image_pixels};
+  LoadResult r = decode_image(bytes.data(), bytes.size(), limits, m.image, ext);
   if(!r.ok && rq.ffmpeg.available() && ffmpeg_can_try(m.kind))
   {
     std::string p = m.path;
@@ -537,12 +538,12 @@ bool load_still(const LoadRequest& rq, const std::string& ext, const std::vector
       p = rq.temp_still_path;
       m.temp_file = write_file(p, bytes.data(), bytes.size(), err);
     }
-    if(decode_still_with_ffmpeg(rq.ffmpeg, p, m.image, err))
+    if(decode_still_with_ffmpeg(rq.ffmpeg, p, limits.max_pixels, m.image, err))
     {
       r.ok = true;
       r.decoder = "ffmpeg";
     }
-    else
+    else if(err != r.error) /* both refuse an image that is too large with the same message */
     {
       r.error += " (ffmpeg fallback: " + err + ")";
     }

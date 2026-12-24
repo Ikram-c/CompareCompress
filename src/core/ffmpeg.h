@@ -105,7 +105,13 @@ struct FfmpegTools
 
 /**
  * @brief Fallback still-image decoder for formats the built-in decoders cannot read (AVIF, HEIC... on Linux).
+ * @param tools Result of locate_ffmpeg().
+ * @param path UTF-8 path of the image.
+ * @param max_pixels Refuse images with more pixels than this (`limits.max_image_pixels`), before decoding.
+ * @param out Receives the pixels on success.
+ * @param err Receives a message on failure.
  */
-[[nodiscard]] bool decode_still_with_ffmpeg(const FfmpegTools& tools, const std::string& path, Image& out, std::string& err);
+[[nodiscard]] bool decode_still_with_ffmpeg(const FfmpegTools& tools, const std::string& path, uint64_t max_pixels, Image& out,
+                                            std::string& err);
 
 } // namespace cc

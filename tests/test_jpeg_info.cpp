@@ -1,6 +1,6 @@
 /**
  * @file test_jpeg_info.cpp
- * @brief JPEG header parsing, quality estimation, sniffing and resampling.
+ * @brief JPEG header parsing, quality estimation, sniffing, size limits and resampling.
  *
  * OpenCV's JPEG encoder (libjpeg-turbo) uses the IJG Annex-K tables and the
  * exact IJG quality scaling, so the estimator must recover the quality exactly.
@@ -15,6 +15,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 using namespace cc;
@@ -67,6 +68,97 @@ void check_sniffing()
   CHECK(sniff_bytes(nullptr, 0) == FileKind::Unknown);
 }
 
+/** @brief True when decoding `file` is refused with a message that names limits.max_image_pixels. */
+bool refused_by_pixel_cap(const std::vector<uint8_t>& file, uint64_t max_pixels)
+{
+  Image out;
+  const LoadResult r = decode_image(file.data(), file.size(), {65536, max_pixels}, out);
+  return !r.ok && !out.valid() && r.error.find("limits.max_image_pixels") != std::string::npos;
+}
+
+/** @brief Every format accepts exactly max_pixels and refuses one pixel more. */
+void check_pixel_cap()
+{
+  const int W = 96;
+  const int H = 64;
+  const uint64_t area = 96U * 64U;
+  for(const char* ext : {".jpg", ".png", ".webp", ".gif", ".bmp", ".tiff"})
+  {
+    if(!cv::haveImageWriter(ext))
+    {
+      std::printf("OpenCV cannot write %s here; skipping it\n", ext);
+      continue;
+    }
+    std::vector<uint8_t> file;
+    CHECK(cv::imencode(ext, cv::Mat(H, W, CV_8UC3, cv::Scalar(10, 20, 30)), file));
+    Image im;
+    CHECK(decode_image(file.data(), file.size(), {W, area}, im).ok);
+    CHECK(im.w == W && im.h == H);
+    CHECK(refused_by_pixel_cap(file, area - 1));
+  }
+}
+
+/** @brief A TIFF directory that claims 12000x12000 and has no pixel data. */
+std::vector<uint8_t> tiff_header(bool little_endian, bool big_tiff)
+{
+  std::vector<uint8_t> f;
+  const auto put = [&](uint64_t v, int bytes) {
+    for(int i = 0; i < bytes; ++i)
+    {
+      f.push_back(static_cast<uint8_t>(v >> (8 * (little_endian ? i : bytes - 1 - i))));
+    }
+  };
+  f.assign(2, little_endian ? 'I' : 'M');
+  put(big_tiff ? 43 : 42, 2);
+  if(big_tiff)
+  {
+    put(8, 2); /* offset size */
+    put(0, 2);
+  }
+  put(big_tiff ? 16 : 8, big_tiff ? 8 : 4); /* directory offset */
+  put(2, big_tiff ? 8 : 2);                 /* entry count */
+  put(256, 2);                              /* ImageWidth as SHORT, padded to the field size */
+  put(3, 2);
+  put(1, big_tiff ? 8 : 4);
+  put(12000, 2);
+  put(0, big_tiff ? 6 : 2);
+  put(257, 2); /* ImageLength as LONG (LONG8 in a BigTIFF) */
+  put(big_tiff ? 16 : 4, 2);
+  put(1, big_tiff ? 8 : 4);
+  put(12000, big_tiff ? 8 : 4);
+  return f;
+}
+
+/**
+ * @brief Oversized images are refused from the header alone: these files hold
+ * no pixels, so a decoder that ran first would report a different error.
+ */
+void check_refused_before_decoding()
+{
+  const uint64_t cap = 100000000; /* 12000 x 12000 is within the edge limit but above this */
+  const std::vector<uint8_t> png = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0x2E, 0xE0, 0, 0, 0x2E, 0xE0};
+  CHECK(refused_by_pixel_cap(png, cap));
+  const std::vector<uint8_t> gif = {'G', 'I', 'F', '8', '9', 'a', 0xE0, 0x2E, 0xE0, 0x2E, 0, 0, 0};
+  CHECK(refused_by_pixel_cap(gif, cap));
+  for(const bool little_endian : {true, false})
+  {
+    for(const bool big_tiff : {true, false})
+    {
+      std::vector<uint8_t> tiff = tiff_header(little_endian, big_tiff);
+      CHECK(sniff_bytes(tiff.data(), tiff.size()) == FileKind::TIFF);
+      CHECK(refused_by_pixel_cap(tiff, cap));
+      /* cut anywhere, the header is read without leaving the buffer and nothing is decoded */
+      while(tiff.size() > 1)
+      {
+        tiff.pop_back();
+        Image out;
+        const std::vector<uint8_t> exact(tiff);
+        CHECK(!decode_image(exact.data(), exact.size(), {65536, cap}, out).ok);
+      }
+    }
+  }
+}
+
 /** @brief Resampling keeps size and roughly preserves a flat colour. */
 void check_resampling()
 {
@@ -105,18 +197,21 @@ int main()
 
     /* the decoder round-trips through the image loader */
     Image im;
-    const LoadResult r = decode_image(jpg.data(), jpg.size(), cfg.limits.max_image_edge_px, im);
+    const StillLimits limits = {cfg.limits.max_image_edge_px, cfg.limits.max_image_pixels};
+    const LoadResult r = decode_image(jpg.data(), jpg.size(), limits, im);
     CHECK(r.ok);
     CHECK(im.w == 96 && im.h == 64);
     CHECK(im.px(0, 0)[3] == kOpaqueAlpha);
 
     /* the edge limit is enforced by every decoder */
     Image refused;
-    const LoadResult limited = decode_image(jpg.data(), jpg.size(), 32, refused);
+    const LoadResult limited = decode_image(jpg.data(), jpg.size(), {32, limits.max_pixels}, refused);
     CHECK(!limited.ok);
     CHECK(!limited.error.empty());
   }
   check_sniffing();
+  check_pixel_cap();
+  check_refused_before_decoding();
   check_resampling();
   return test_summary("test_jpeg_info");
 }

@@ -89,6 +89,15 @@ void check_end_to_end(const Config& cfg, const FfmpegTools& tools)
   smallres.max_edge_px = 100;
   CHECK(!probe_video(tools, path, smallres).ok);
 
+  /* the still-image fallback applies limits.max_image_pixels (the clip is 160x120) */
+  Image still;
+  CHECK(decode_still_with_ffmpeg(tools, path, 160U * 120U, still, err));
+  CHECK(still.w == 160 && still.h == 120);
+  Image too_big;
+  CHECK(!decode_still_with_ffmpeg(tools, path, 160U * 120U - 1U, too_big, err));
+  CHECK(!too_big.valid());
+  CHECK(err.find("limits.max_image_pixels") != std::string::npos);
+
   /* a bogus path fails cleanly */
   CHECK(!probe_video(tools, path + ".missing", limits).ok);
 
