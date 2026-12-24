@@ -51,6 +51,19 @@ void check_parser()
   CHECK(rot2.width == 1920 && rot2.height == 1080 && rot2.rotation == 180);
 }
 
+/** @brief The still-image fallback applies limits.max_image_pixels (the clip is 160x120). */
+void check_still_pixel_cap(const FfmpegTools& tools, const std::string& path)
+{
+  std::string err;
+  Image still;
+  CHECK(decode_still_with_ffmpeg(tools, path, 160U * 120U, still, err));
+  CHECK(still.w == 160 && still.h == 120);
+  Image too_big;
+  CHECK(!decode_still_with_ffmpeg(tools, path, 160U * 120U - 1U, too_big, err));
+  CHECK(!too_big.valid());
+  CHECK(err.find("limits.max_image_pixels") != std::string::npos);
+}
+
 /** @brief Generates a clip, probes it, extracts frames and checks the limits. */
 void check_end_to_end(const Config& cfg, const FfmpegTools& tools)
 {
@@ -89,14 +102,7 @@ void check_end_to_end(const Config& cfg, const FfmpegTools& tools)
   smallres.max_edge_px = 100;
   CHECK(!probe_video(tools, path, smallres).ok);
 
-  /* the still-image fallback applies limits.max_image_pixels (the clip is 160x120) */
-  Image still;
-  CHECK(decode_still_with_ffmpeg(tools, path, 160U * 120U, still, err));
-  CHECK(still.w == 160 && still.h == 120);
-  Image too_big;
-  CHECK(!decode_still_with_ffmpeg(tools, path, 160U * 120U - 1U, too_big, err));
-  CHECK(!too_big.valid());
-  CHECK(err.find("limits.max_image_pixels") != std::string::npos);
+  check_still_pixel_cap(tools, path);
 
   /* a bogus path fails cleanly */
   CHECK(!probe_video(tools, path + ".missing", limits).ok);
